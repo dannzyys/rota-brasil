@@ -1,7 +1,7 @@
 import './style.css';
 import { photos, questions } from './questions';
 import type { Photo } from './questions';
-import { adjustDifficulty, buildRoute, difficultyLabels, drawQuestion, readHistory, rememberQuestion, roundSize as total, scoreAnswer } from './game';
+import { adjustDifficulty, buildRoute, difficultyLabels, drawQuestion, readHistory, rememberQuestion, roundSize as total, scoreAnswer, startingDifficulty } from './game';
 import type { DifficultyState, Mode, RoundQuestion, Slot } from './game';
 
 type Response = { choice: string; correct: boolean };
@@ -21,7 +21,7 @@ let screen: 'home' | 'game' | 'result' = 'home';
 let mode: Mode = 'classic';
 let round: RoundQuestion[] = [];
 let route: Slot[] = [];
-let difficulty: DifficultyState = { level: 1, run: 0 };
+let difficulty: DifficultyState = { level: startingDifficulty, run: 0 };
 let history: string[] = loadHistory();
 let responses: Response[] = [];
 let index = 0;
@@ -123,7 +123,7 @@ function renderHome(focus = false) {
         <div class="hero-copy">
           <p class="overline"><span></span> Teste seus conhecimentos</p>
           <h1 id="home-title" tabindex="-1">Você conhece<br> <em>o Brasil?</em></h1>
-          <p class="intro">Teste o que você sabe sobre o Brasil em oito perguntas. O nível muda conforme você responde.</p>
+          <p class="intro">Teste o que você sabe sobre o Brasil em oito perguntas. A rodada começa fácil e o nível muda conforme você responde.</p>
           <div class="hero-actions">
             <button type="button" class="button button--primary" data-play="classic">Começar quiz</button>
             <span class="time-label">Cerca de 3 min</span>
@@ -158,7 +158,7 @@ function startRound(nextMode: Mode) {
   mode = nextMode;
   round = [];
   route = buildRoute(mode);
-  difficulty = { level: 1, run: 0 };
+  difficulty = { level: startingDifficulty, run: 0 };
   responses = [];
   index = 0;
   score = 0;

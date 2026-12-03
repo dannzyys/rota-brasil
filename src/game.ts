@@ -2,7 +2,7 @@ import type { Question } from './questions.ts';
 
 export const categories = ['Destinos', 'Natureza', 'Cultura', 'Geografia'] as const;
 export const geographyTopics = ['Capitais e estados', 'Fronteiras', 'Rios e relevo', 'Regiões e biomas'] as const;
-export const difficultyLabels = ['Base', 'Intermediário', 'Desafio'] as const;
+export const difficultyLabels = ['Fácil', 'Médio', 'Desafio'] as const;
 export type Category = (typeof categories)[number];
 export type GeographyTopic = (typeof geographyTopics)[number];
 export type Difficulty = 0 | 1 | 2;
@@ -10,6 +10,7 @@ export type DifficultyState = { level: Difficulty; run: number };
 export type Mode = 'classic' | 'geography';
 export type Slot = GeographyTopic | Exclude<Category, 'Geografia'>;
 export type RoundQuestion = Question & { options: string[] };
+export const startingDifficulty: Difficulty = 0;
 export const roundSize = 8;
 export const historyLimit = 24;
 

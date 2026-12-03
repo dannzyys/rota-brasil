@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module';
 import { test } from 'node:test';
 import {
   adjustDifficulty, buildRoute, drawQuestion, geographyTopics, historyLimit,
-  readHistory, rememberQuestion, roundSize, scoreAnswer, shuffle,
+  readHistory, rememberQuestion, roundSize, scoreAnswer, shuffle, startingDifficulty,
 } from '../src/game.ts';
 
 // Let Node load the real question bank while Vite handles the same images in the browser.
@@ -43,7 +43,7 @@ test('both modes have eight questions and cover the promised topics', () => {
         assert.equal(route.filter((slot) => slot === topic).length, mode === 'classic' ? 1 : 2);
       }
       const played = new Set();
-      let difficulty = { level: 1, run: 0 };
+      let difficulty = { level: startingDifficulty, run: 0 };
       route.forEach((slot, i) => {
         const question = drawQuestion(questions, slot, difficulty.level, played, history);
         assert.equal(question.topic ?? question.category, slot);

@@ -15,6 +15,6 @@ npm run build
 
 O Teste geral tem quatro perguntas de geografia e quatro de natureza, cultura e destinos. O modo Só geografia passa por capitais e estados, fronteiras, rios e relevo, e regiões e biomas.
 
-O jogo começa no nível intermediário. Dois acertos seguidos sobem um nível e dois erros seguidos descem um nível. O navegador guarda o recorde por modo e até 24 perguntas recentes, usadas para reduzir repetições.
+O jogo começa no Fácil e pode passar pelo Médio e pelo Desafio. Dois acertos seguidos sobem um nível e dois erros seguidos baixam um nível. O navegador guarda o recorde por modo e até 24 perguntas recentes, usadas para reduzir repetições.
 
 O build estático fica em `dist/`. Para hospedar na Vercel a partir do Git, importe a raiz do projeto com o preset Vite. As licenças e autorias das imagens estão em `public/creditos.html`.
