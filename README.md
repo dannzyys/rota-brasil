@@ -1,6 +1,6 @@
 # Rota Brasil
 
-Quiz em TypeScript sobre destinos, natureza, cultura e geografia do Brasil. Cada rodada tem oito perguntas. A foto e a explicação aparecem depois da resposta.
+Quiz em TypeScript com 60 perguntas sobre o Brasil, incluindo 36 de geografia. Cada rodada tem oito perguntas. A imagem e a explicação aparecem depois da resposta.
 
 ## Rodar e testar
 
@@ -13,6 +13,8 @@ npm test
 npm run build
 ```
 
-A rota clássica tem quatro perguntas regulares e quatro difíceis. O modo desafio inclui oito difíceis. Os recordes são salvos no navegador, por modo.
+O Teste geral tem quatro perguntas de geografia e quatro de natureza, cultura e destinos. O modo Só geografia passa por capitais e estados, fronteiras, rios e relevo, e regiões e biomas.
+
+O jogo começa no nível intermediário. Dois acertos seguidos sobem um nível e dois erros seguidos descem um nível. O navegador guarda o recorde por modo e até 24 perguntas recentes, usadas para reduzir repetições.
 
 O build estático fica em `dist/`. Para hospedar na Vercel a partir do Git, importe a raiz do projeto com o preset Vite. As licenças e autorias das imagens estão em `public/creditos.html`.

@@ -1,10 +1,17 @@
 import type { Question } from './questions.ts';
 
 export const categories = ['Destinos', 'Natureza', 'Cultura', 'Geografia'] as const;
+export const geographyTopics = ['Capitais e estados', 'Fronteiras', 'Rios e relevo', 'Regiões e biomas'] as const;
+export const difficultyLabels = ['Base', 'Intermediário', 'Desafio'] as const;
 export type Category = (typeof categories)[number];
-export type Mode = 'classic' | 'challenge';
+export type GeographyTopic = (typeof geographyTopics)[number];
+export type Difficulty = 0 | 1 | 2;
+export type DifficultyState = { level: Difficulty; run: number };
+export type Mode = 'classic' | 'geography';
+export type Slot = GeographyTopic | Exclude<Category, 'Geografia'>;
 export type RoundQuestion = Question & { options: string[] };
-export const roundSize = categories.length * 2;
+export const roundSize = 8;
+export const historyLimit = 24;
 
 export function shuffle<T>(items: readonly T[]): T[] {
   const copy = [...items];
@@ -15,26 +22,55 @@ export function shuffle<T>(items: readonly T[]): T[] {
   return copy;
 }
 
-export function buildRound(bank: readonly Question[], mode: Mode, previous: readonly Question[] = []): RoundQuestion[] {
-  const lastPrompts = new Set(previous.map(({ prompt }) => prompt));
-  const choose = (category: Category, level: Question['level'], count: number) => {
-    const eligible = shuffle(bank.filter((item) => item.category === category && item.level === level));
-    const fresh = eligible.filter(({ prompt }) => !lastPrompts.has(prompt));
-    const repeat = eligible.filter(({ prompt }) => lastPrompts.has(prompt));
-    return [...fresh, ...repeat].slice(0, count);
-  };
-  const grouped = categories.map((category) => mode === 'challenge'
-    ? choose(category, 'hard', 2)
-    : [...choose(category, 'regular', 1), ...choose(category, 'hard', 1)]);
-  const first = shuffle(grouped.map(([question]) => question));
-  const second = shuffle(grouped.map(([, question]) => question));
-  if (first[first.length - 1].category === second[0].category) {
+export function buildRoute(mode: Mode): Slot[] {
+  const geography = shuffle(geographyTopics);
+  if (mode === 'classic') {
+    const other = shuffle(['Destinos', 'Natureza', 'Cultura', 'Natureza'] as const);
+    return geography.flatMap((topic, index) => [topic, other[index]]);
+  }
+  const second = shuffle(geographyTopics);
+  if (geography[geography.length - 1] === second[0]) {
     [second[0], second[1]] = [second[1], second[0]];
   }
-  return [...first, ...second].map((question) => ({
-    ...question,
-    options: shuffle([question.answer, ...question.distractors]),
-  }));
+  return [...geography, ...second];
+}
+
+export function adjustDifficulty(state: DifficultyState, correct: boolean): DifficultyState {
+  const direction = correct ? 1 : -1;
+  const run = Math.sign(state.run) === direction ? state.run + direction : direction;
+  if (Math.abs(run) < 2) return { level: state.level, run };
+  const level = Math.min(2, Math.max(0, state.level + direction)) as Difficulty;
+  return { level, run: 0 };
+}
+
+export function drawQuestion(
+  bank: readonly Question[], slot: Slot, level: Difficulty, played: ReadonlySet<string>, history: readonly string[],
+): RoundQuestion {
+  const eligible = bank.filter((question) =>
+    (question.category === 'Geografia' ? question.topic : question.category) === slot && !played.has(question.prompt),
+  );
+  if (!eligible.length) throw new Error(`Sem perguntas disponíveis para ${slot}`);
+  const closest = Math.min(...eligible.map((item) => Math.abs(item.level - level)));
+  const matching = eligible.filter((item) => Math.abs(item.level - level) === closest);
+  const fresh = matching.filter(({ prompt }) => !history.includes(prompt));
+  const question = fresh.length ? shuffle(fresh)[0] : matching.sort(
+    (a, b) => history.indexOf(a.prompt) - history.indexOf(b.prompt),
+  )[0];
+  return { ...question, options: shuffle([question.answer, ...question.distractors]) };
+}
+
+export function rememberQuestion(history: readonly string[], prompt: string): string[] {
+  return [...history.filter((item) => item !== prompt), prompt].slice(-historyLimit);
+}
+
+export function readHistory(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const list: unknown = JSON.parse(value);
+    return Array.isArray(list) ? list.filter((item): item is string => typeof item === 'string').slice(-historyLimit) : [];
+  } catch {
+    return [];
+  }
 }
 
 export function scoreAnswer(correct: boolean, currentStreak: number) {

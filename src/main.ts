@@ -1,25 +1,28 @@
 import './style.css';
 import { photos, questions } from './questions';
-import type { Photo, Question } from './questions';
-import { buildRound, roundSize as total, scoreAnswer } from './game';
-import type { Mode, RoundQuestion } from './game';
+import type { Photo } from './questions';
+import { adjustDifficulty, buildRoute, difficultyLabels, drawQuestion, readHistory, rememberQuestion, roundSize as total, scoreAnswer } from './game';
+import type { DifficultyState, Mode, RoundQuestion, Slot } from './game';
 
 type Response = { choice: string; correct: boolean };
 
 const modeNames: Record<Mode, string> = {
-  classic: 'Rota clássica',
-  challenge: 'Modo desafio',
+  classic: 'Teste geral',
+  geography: 'Só geografia',
 };
 const carousel: Photo[] = [photos.noronha, photos.iguacu, photos.lencois];
 const number = new Intl.NumberFormat('pt-BR');
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const help = document.querySelector<HTMLDialogElement>('#help')!;
 const leave = document.querySelector<HTMLDialogElement>('#leave')!;
-const previousRounds: Record<Mode, readonly Question[]> = { classic: [], challenge: [] };
+const historyKey = 'rota-brasil:perguntas-recentes';
 
 let screen: 'home' | 'game' | 'result' = 'home';
 let mode: Mode = 'classic';
 let round: RoundQuestion[] = [];
+let route: Slot[] = [];
+let difficulty: DifficultyState = { level: 1, run: 0 };
+let history: string[] = loadHistory();
 let responses: Response[] = [];
 let index = 0;
 let score = 0;
@@ -29,6 +32,28 @@ let slide = 0;
 
 function formatCount(value: number) {
   return String(value).padStart(2, '0');
+}
+
+function loadHistory() {
+  try {
+    return readHistory(localStorage.getItem(historyKey));
+  } catch {
+    return [];
+  }
+}
+
+function appendQuestion() {
+  const played = new Set(round.map(({ prompt }) => prompt));
+  const savedHistory = loadHistory();
+  if (savedHistory.length) history = savedHistory;
+  const question = drawQuestion(questions, route[index], difficulty.level, played, history);
+  round.push(question);
+  history = rememberQuestion(history, question.prompt);
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(history));
+  } catch {
+    // O histórico continua disponível enquanto a aba estiver aberta.
+  }
 }
 
 function bestScore(currentMode: Mode) {
@@ -96,9 +121,9 @@ function renderHome(focus = false) {
     <main class="wrap home">
       <section class="hero" aria-labelledby="home-title">
         <div class="hero-copy">
-          <p class="overline"><span></span> Quiz de viagem</p>
+          <p class="overline"><span></span> Teste seus conhecimentos</p>
           <h1 id="home-title" tabindex="-1">Você conhece<br> <em>o Brasil?</em></h1>
-          <p class="intro">Passe por destinos famosos, histórias e curiosidades em oito perguntas. Quantas você acerta?</p>
+          <p class="intro">Teste o que você sabe sobre o Brasil em oito perguntas. O nível muda conforme você responde.</p>
           <div class="hero-actions">
             <button type="button" class="button button--primary" data-play="classic">Começar quiz</button>
             <span class="time-label">Cerca de 3 min</span>
@@ -113,10 +138,10 @@ function renderHome(focus = false) {
         </div>
       </section>
       <section class="modes" aria-labelledby="mode-title">
-        <h2 id="mode-title">Escolha sua rota</h2>
+        <h2 id="mode-title">Escolha seu quiz</h2>
         <div class="mode-grid">
-          ${modeCard('classic', photos.pelourinho, 'Perguntas fáceis e difíceis na mesma rodada.')}
-          ${modeCard('challenge', photos.capivara, 'Oito perguntas para quem já conhece o básico.')}
+          ${modeCard('classic', photos.pelourinho, 'Geografia, natureza, cultura e destinos.')}
+          ${modeCard('geography', photos.map, 'Capitais, fronteiras, rios e regiões do Brasil.')}
         </div>
       </section>
     </main>
@@ -131,18 +156,21 @@ function changeSlide(offset: number) {
 
 function startRound(nextMode: Mode) {
   mode = nextMode;
-  round = buildRound(questions, mode, previousRounds[mode]);
+  round = [];
+  route = buildRoute(mode);
+  difficulty = { level: 1, run: 0 };
   responses = [];
   index = 0;
   score = 0;
   streak = 0;
   bestStreak = 0;
+  appendQuestion();
   renderQuestion();
 }
 
 function progress() {
   return `<ol class="progress" aria-label="Andamento da rodada">
-    ${round.map((_, i) => {
+    ${route.map((_, i) => {
       const response = responses[i];
       const className = response ? (response.correct ? 'is-right' : 'is-wrong') : i === index ? 'is-current' : '';
       const label = response ? (response.correct ? 'correta' : 'incorreta') : i === index ? 'atual' : 'pendente';
@@ -157,7 +185,7 @@ function itinerary() {
     <div class="route-mark" aria-hidden="true"><img src="/rota-logo.png" alt="" width="88" height="88"></div>
     <div class="route-stats">
       <div><span>Pontuação</span><strong id="score">${number.format(score)}</strong></div>
-      <div><span>Sequência</span><strong id="streak">${streak}<small> acertos</small></strong></div>
+      <div><span>Sequência</span><strong id="streak">${streak}<small> ${streak === 1 ? 'acerto' : 'acertos'}</small></strong></div>
     </div>
   </div>`;
 }
@@ -175,7 +203,10 @@ function renderQuestion() {
         <section class="question-panel" aria-labelledby="question-title">
           <div class="question-meta">
             <span>Pergunta ${formatCount(index + 1)} de ${formatCount(total)}</span>
-            <span class="topic">${question.category}</span>
+            <div class="question-labels">
+              <span class="topic">${question.topic ?? question.category}</span>
+              <span class="level" data-level="${question.level}" aria-label="Nível ${difficultyLabels[question.level]}">${difficultyLabels[question.level]}</span>
+            </div>
           </div>
           <div id="progress">${progress()}</div>
           <div class="question-body">
@@ -213,6 +244,7 @@ function answer(choiceIndex: number) {
   const choice = question.options[choiceIndex];
   if (choice === undefined) return;
   const correct = choice === question.answer;
+  difficulty = adjustDifficulty(difficulty, correct);
   const earned = scoreAnswer(correct, streak);
   streak = earned.streak;
   bestStreak = Math.max(streak, bestStreak);
@@ -233,7 +265,7 @@ function answer(choiceIndex: number) {
 
   document.querySelector('#progress')!.innerHTML = progress();
   document.querySelector('#score')!.textContent = number.format(score);
-  document.querySelector('#streak')!.innerHTML = `${streak}<small> acertos</small>`;
+  document.querySelector('#streak')!.innerHTML = `${streak}<small> ${streak === 1 ? 'acerto' : 'acertos'}</small>`;
   document.querySelector('#feedback')!.innerHTML = `
     <div class="feedback ${correct ? 'is-right' : 'is-wrong'}">
       <div class="feedback-title"><strong>${correct ? 'Acertou!' : `Resposta correta: ${question.answer}`}</strong>
@@ -243,7 +275,7 @@ function answer(choiceIndex: number) {
     </div>`;
   const photo = question.photo;
   const reveal = `
-    <figure class="reveal-photo">
+    <figure class="reveal-photo${photo === photos.map ? ' map-photo' : ''}">
       <img src="${photo.src}" alt="${photo.alt}">
       <figcaption><strong>${photo.title}</strong><span>${photo.region}</span></figcaption>
     </figure>`;
@@ -258,16 +290,22 @@ function nextQuestion() {
   if (!responses[index]) return;
   if (index + 1 === total) return renderResult();
   index++;
+  appendQuestion();
   renderQuestion();
 }
 
 function renderResult() {
   screen = 'result';
-  previousRounds[mode] = round;
   const { record, newRecord } = saveBest();
   const correct = responses.filter((response) => response.correct).length;
-  const heading = correct === total ? 'Rodada perfeita!' : correct >= 6 ? 'Você conhece o caminho!' : 'Boa viagem!';
+  const heading = correct === total ? 'Rodada perfeita!' : correct >= 6 ? 'Mandou bem!' : 'Seu resultado';
   const image = round[round.length - 1].photo;
+  const totals = new Map<string, { correct: number; total: number }>();
+  round.forEach((question, i) => {
+    const topic = mode === 'geography' ? question.topic ?? question.category : question.category;
+    const result = totals.get(topic) ?? { correct: 0, total: 0 };
+    totals.set(topic, { correct: result.correct + Number(responses[i].correct), total: result.total + 1 });
+  });
   const review = round.map((question, i) => {
     const response = responses[i];
     return `<details>
@@ -297,10 +335,15 @@ function renderResult() {
             <button type="button" class="text-button" data-action="home">Voltar ao início</button>
           </div>
         </div>
-        <figure class="result-image">
+        <figure class="result-image${image === photos.map ? ' map-photo' : ''}">
           <img src="${image.src}" alt="${image.alt}">
           <figcaption><strong>${image.title}</strong><span>${image.region}</span></figcaption>
         </figure>
+      </section>
+      <section class="topic-results" aria-labelledby="topics-title">
+        <h2 id="topics-title">Acertos por tema</h2>
+        <dl>${[...totals.entries()].map(([topic, result]) =>
+          `<div><dt>${topic}</dt><dd>${result.correct} de ${result.total}</dd></div>`).join('')}</dl>
       </section>
       <section class="review" aria-labelledby="review-title">
         <h2 id="review-title">Revise suas respostas</h2>
