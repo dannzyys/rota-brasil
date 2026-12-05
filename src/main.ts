@@ -1,33 +1,48 @@
 import './style.css';
 import { photos, questions } from './questions';
 import type { Photo } from './questions';
-import { adjustDifficulty, buildRoute, difficultyLabels, drawQuestion, readHistory, rememberQuestion, roundSize as total, scoreAnswer, startingDifficulty } from './game';
-import type { DifficultyState, Mode, RoundQuestion, Slot } from './game';
+import { choiceLabels, createRound, difficultyLabels, modeNames, quizVersion, readHistory, rememberQuestion } from './game';
+import type { Mode, RoundConfig, RoundQuestion } from './game';
+import { escapeText, openRanking, openSetup, quizPost } from './session';
+import type { RankingPlayer } from './session';
 
-type Response = { choice: string; correct: boolean };
-
-const modeNames: Record<Mode, string> = {
-  classic: 'Teste geral',
-  geography: 'Só geografia',
+type Answer = { choice: string; correct: boolean; index: number };
+type Ticket = { seed: number; recent: number[]; ticket: string };
+type PendingScore = {
+  ticket: string; choices: number[]; state: 'ready' | 'sending' | 'saved' | 'failed';
+  total?: number; earned?: number;
 };
+
 const carousel: Photo[] = [photos.noronha, photos.iguacu, photos.lencois];
 const number = new Intl.NumberFormat('pt-BR');
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const help = document.querySelector<HTMLDialogElement>('#help')!;
 const leave = document.querySelector<HTMLDialogElement>('#leave')!;
+const setup = document.querySelector<HTMLDialogElement>('#setup')!;
 const historyKey = 'rota-brasil:perguntas-recentes';
+const profileKey = 'rota-brasil:perfil';
 
-let screen: 'home' | 'game' | 'result' = 'home';
-let mode: Mode = 'classic';
+let screen: 'home' | 'game' | 'reveal' | 'result' = 'home';
+let config: RoundConfig = { mode: 'classic', difficulty: 'adaptive', length: 12 };
+let quiz: ReturnType<typeof createRound>;
+let playerName = '';
+let ranked = true;
+let playerId: string = crypto.randomUUID();
+try {
+  const stored = JSON.parse(localStorage.getItem(profileKey) ?? '{}');
+  if (typeof stored.id === 'string') playerId = stored.id;
+  if (typeof stored.name === 'string') playerName = stored.name;
+  if (typeof stored.ranked === 'boolean') ranked = stored.ranked;
+} catch {
+  // Private browsing can restrict local storage.
+}
 let round: RoundQuestion[] = [];
-let route: Slot[] = [];
-let difficulty: DifficultyState = { level: startingDifficulty, run: 0 };
+let currentTicket: string | undefined;
+let pendingScore: PendingScore | undefined;
+let revealTimer: number | undefined;
 let history: string[] = loadHistory();
-let responses: Response[] = [];
+let responses: Answer[] = [];
 let index = 0;
-let score = 0;
-let streak = 0;
-let bestStreak = 0;
 let slide = 0;
 
 function formatCount(value: number) {
@@ -43,12 +58,10 @@ function loadHistory() {
 }
 
 function appendQuestion() {
-  const played = new Set(round.map(({ prompt }) => prompt));
-  const savedHistory = loadHistory();
-  if (savedHistory.length) history = savedHistory;
-  const question = drawQuestion(questions, route[index], difficulty.level, played, history);
+  const question = quiz.next(questions);
   round.push(question);
-  history = rememberQuestion(history, question.prompt);
+  const savedHistory = loadHistory();
+  history = rememberQuestion(savedHistory.length ? savedHistory : history, question.prompt);
   try {
     localStorage.setItem(historyKey, JSON.stringify(history));
   } catch {
@@ -56,25 +69,29 @@ function appendQuestion() {
   }
 }
 
-function bestScore(currentMode: Mode) {
+function recordKey() {
+  return `rota-brasil:record:v2:${config.mode}:${config.difficulty}:${config.length}`;
+}
+
+function bestScore() {
   try {
-    return Number(localStorage.getItem(`rota-brasil:record:${currentMode}`)) || 0;
+    return Number(localStorage.getItem(recordKey())) || 0;
   } catch {
     return 0;
   }
 }
 
 function saveBest() {
-  const previous = bestScore(mode);
-  const newRecord = score > previous;
+  const previous = bestScore();
+  const newRecord = quiz.score > previous;
   if (newRecord) {
     try {
-      localStorage.setItem(`rota-brasil:record:${mode}`, String(score));
+      localStorage.setItem(recordKey(), String(quiz.score));
     } catch {
       // A rodada funciona mesmo com armazenamento indisponível.
     }
   }
-  return { record: Math.max(score, previous), newRecord };
+  return { record: Math.max(quiz.score, previous), newRecord };
 }
 
 function header() {
@@ -85,6 +102,7 @@ function header() {
         <span>Rota<span class="brand-space"> Brasil</span></span>
       </a>
       <nav aria-label="Informações do quiz">
+        <button type="button" class="help-link rank-link" data-action="ranking">Placar global</button>
         <button type="button" class="help-link" data-action="help">
           <span class="help-icon" aria-hidden="true">?</span> Como jogar
         </button>
@@ -102,20 +120,19 @@ function gallerySlide() {
 }
 
 function modeCard(value: Mode, photo: Photo, description: string) {
-  const record = bestScore(value);
   return `
     <button class="mode-card mode-card--${value}" type="button" data-play="${value}">
       <span class="mode-photo"><img src="${photo.src}" alt="" loading="lazy"></span>
       <span class="mode-copy">
         <strong>${modeNames[value]}</strong>
         <span>${description}</span>
-        ${record ? `<small>Recorde: ${number.format(record)} pts</small>` : ''}
       </span>
       <span class="mode-link" aria-hidden="true">›</span>
     </button>`;
 }
 
 function renderHome(focus = false) {
+  window.clearTimeout(revealTimer);
   screen = 'home';
   app.innerHTML = `${header()}
     <main class="wrap home">
@@ -123,10 +140,10 @@ function renderHome(focus = false) {
         <div class="hero-copy">
           <p class="overline"><span></span> Teste seus conhecimentos</p>
           <h1 id="home-title" tabindex="-1">Você conhece<br> <em>o Brasil?</em></h1>
-          <p class="intro">Teste o que você sabe sobre o Brasil em oito perguntas. A rodada começa fácil e o nível muda conforme você responde.</p>
+          <p class="intro">De 8 a 20 perguntas sobre o Brasil. Escolha o tema, acerte em sequência e some pontos no placar global.</p>
           <div class="hero-actions">
             <button type="button" class="button button--primary" data-play="classic">Começar quiz</button>
-            <span class="time-label">Cerca de 3 min</span>
+            <button type="button" class="text-button" data-action="ranking">Ver placar</button>
           </div>
         </div>
         <div class="hero-gallery" aria-label="Destinos brasileiros">
@@ -142,6 +159,7 @@ function renderHome(focus = false) {
         <div class="mode-grid">
           ${modeCard('classic', photos.pelourinho, 'Geografia, natureza, cultura e destinos.')}
           ${modeCard('geography', photos.map, 'Capitais, fronteiras, rios e regiões do Brasil.')}
+          ${modeCard('travel', photos.lacerda, 'Pontos turísticos, natureza e cultura brasileira.')}
         </div>
       </section>
     </main>
@@ -154,23 +172,47 @@ function changeSlide(offset: number) {
   document.querySelector('#gallery-slide')!.innerHTML = gallerySlide();
 }
 
-function startRound(nextMode: Mode) {
-  mode = nextMode;
+async function startRound(selected: RoundConfig, name: string, inRanking: boolean, signal: AbortSignal) {
+  let seed = crypto.getRandomValues(new Uint32Array(1))[0];
+  let recent = loadHistory();
+  if (!recent.length) recent = history;
+  let ticket: string | undefined;
+  if (inRanking) {
+    try {
+      const session = await quizPost<Ticket>({
+        action: 'start', version: quizVersion, player: playerId, name, config: selected,
+        recent: recent.map((prompt) => questions.findIndex((item) => item.prompt === prompt)).filter((i) => i >= 0),
+      }, AbortSignal.any([signal, AbortSignal.timeout(5000)]));
+      seed = session.seed;
+      recent = session.recent.map((i) => questions[i].prompt);
+      ticket = session.ticket;
+    } catch {
+      if (signal.aborted) return;
+    }
+  }
+  if (signal.aborted) return;
+  playerName = name;
+  ranked = inRanking;
+  currentTicket = ticket;
+  pendingScore = undefined;
+  config = selected;
+  try {
+    localStorage.setItem(profileKey, JSON.stringify({ id: playerId, name, ranked }));
+  } catch {
+    // The current tab can still finish the round.
+  }
+  setup.close();
   round = [];
-  route = buildRoute(mode);
-  difficulty = { level: startingDifficulty, run: 0 };
+  quiz = createRound(config, seed, recent);
   responses = [];
   index = 0;
-  score = 0;
-  streak = 0;
-  bestStreak = 0;
   appendQuestion();
   renderQuestion();
 }
 
 function progress() {
-  return `<ol class="progress" aria-label="Andamento da rodada">
-    ${route.map((_, i) => {
+  return `<ol class="progress" style="--steps: ${config.length}" aria-label="Andamento da rodada">
+    ${Array.from({ length: config.length }, (_, i) => {
       const response = responses[i];
       const className = response ? (response.correct ? 'is-right' : 'is-wrong') : i === index ? 'is-current' : '';
       const label = response ? (response.correct ? 'correta' : 'incorreta') : i === index ? 'atual' : 'pendente';
@@ -184,8 +226,8 @@ function itinerary() {
     <div class="route-lines" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div class="route-mark" aria-hidden="true"><img src="/rota-logo.png" alt="" width="88" height="88"></div>
     <div class="route-stats">
-      <div><span>Pontuação</span><strong id="score">${number.format(score)}</strong></div>
-      <div><span>Sequência</span><strong id="streak">${streak}<small> ${streak === 1 ? 'acerto' : 'acertos'}</small></strong></div>
+      <div><span>Pontuação</span><strong id="score">${number.format(quiz.score)}</strong></div>
+      <div><span>Sequência</span><strong id="streak">${quiz.streak}<small> ${quiz.streak === 1 ? 'acerto' : 'acertos'}</small></strong></div>
     </div>
   </div>`;
 }
@@ -197,12 +239,12 @@ function renderQuestion() {
     <main class="wrap game">
       <div class="game-toolbar">
         <button type="button" class="text-button" data-action="leave">Sair da rodada</button>
-        <span>${modeNames[mode]}</span>
+        <span>${escapeText(playerName)} <span aria-hidden="true">·</span> ${modeNames[config.mode]}${ranked && !currentTicket ? ' · Rodada local' : ''}</span>
       </div>
       <div class="game-grid">
         <section class="question-panel" aria-labelledby="question-title">
           <div class="question-meta">
-            <span>Pergunta ${formatCount(index + 1)} de ${formatCount(total)}</span>
+            <span>Pergunta ${formatCount(index + 1)} de ${formatCount(config.length)}</span>
             <div class="question-labels">
               <span class="topic">${question.topic ?? question.category}</span>
               <span class="level" data-level="${question.level}" aria-label="Nível ${difficultyLabels[question.level]}">${difficultyLabels[question.level]}</span>
@@ -225,7 +267,7 @@ function renderQuestion() {
           <div class="game-controls">
             <span class="key-help">Teclas <kbd>1</kbd> a <kbd>4</kbd> para responder</span>
             <button type="button" id="next" class="button button--primary" data-action="next" hidden>
-              ${index + 1 === total ? 'Ver resultado' : 'Próxima pergunta'}
+              ${index + 1 === config.length ? 'Ver resultado' : 'Próxima pergunta'}
             </button>
           </div>
         </section>
@@ -243,14 +285,12 @@ function answer(choiceIndex: number) {
   const question = round[index];
   const choice = question.options[choiceIndex];
   if (choice === undefined) return;
-  const correct = choice === question.answer;
-  difficulty = adjustDifficulty(difficulty, correct);
-  const earned = scoreAnswer(correct, streak);
-  streak = earned.streak;
-  bestStreak = Math.max(streak, bestStreak);
-  const { points } = earned;
-  score += points;
-  responses.push({ choice, correct });
+  const { correct, points } = quiz.answer(question, choiceIndex);
+  responses.push({ choice, correct, index: choiceIndex });
+  if (index + 1 === config.length && currentTicket) {
+    pendingScore = { ticket: currentTicket, choices: responses.map((item) => item.index), state: 'ready' };
+    void publishRound(pendingScore);
+  }
 
   document.querySelectorAll<HTMLButtonElement>('[data-answer]').forEach((option, i) => {
     option.disabled = true;
@@ -264,8 +304,12 @@ function answer(choiceIndex: number) {
   });
 
   document.querySelector('#progress')!.innerHTML = progress();
-  document.querySelector('#score')!.textContent = number.format(score);
-  document.querySelector('#streak')!.innerHTML = `${streak}<small> ${streak === 1 ? 'acerto' : 'acertos'}</small>`;
+  const scoreLabel = document.querySelector('#score')!;
+  scoreLabel.textContent = number.format(quiz.score);
+  if (correct && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    scoreLabel.animate([{ transform: 'translateY(5px)', opacity: .55 }, { transform: 'none', opacity: 1 }], { duration: 270, easing: 'ease-out' });
+  }
+  document.querySelector('#streak')!.innerHTML = `${quiz.streak}<small> ${quiz.streak === 1 ? 'acerto' : 'acertos'}</small>`;
   document.querySelector('#feedback')!.innerHTML = `
     <div class="feedback ${correct ? 'is-right' : 'is-wrong'}">
       <div class="feedback-title"><strong>${correct ? 'Acertou!' : `Resposta correta: ${question.answer}`}</strong>
@@ -273,7 +317,7 @@ function answer(choiceIndex: number) {
       </div>
       <p>${question.explanation}</p>
     </div>`;
-  const photo = question.photo;
+  const photo = photos[question.photo];
   const reveal = `
     <figure class="reveal-photo${photo === photos.map ? ' map-photo' : ''}">
       <img src="${photo.src}" alt="${photo.alt}">
@@ -287,22 +331,69 @@ function answer(choiceIndex: number) {
 }
 
 function nextQuestion() {
-  if (!responses[index]) return;
-  if (index + 1 === total) return renderResult();
+  if (screen !== 'game' || !responses[index]) return;
+  if (index + 1 === config.length) return beginReveal();
   index++;
   appendQuestion();
   renderQuestion();
 }
 
+function beginReveal() {
+  screen = 'reveal';
+  app.innerHTML = `${header()}<main class="wrap result">
+    <section class="suspense" aria-labelledby="suspense-title">
+      <div class="suspense-orbit" aria-hidden="true"><span></span><span></span><img src="/rota-logo.png" alt=""></div>
+      <h1 id="suspense-title" tabindex="-1">Apurando seus acertos</h1>
+      <div class="suspense-meter" aria-hidden="true"></div>
+      <button type="button" class="text-button" data-action="reveal">Mostrar agora</button>
+    </section>
+  </main>`;
+  moveTo('#suspense-title');
+  const motionReduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  revealTimer = window.setTimeout(renderResult, motionReduced ? 1100 : 1550);
+}
+
+function renderRankStatus() {
+  const status = document.querySelector('#rank-status');
+  if (!status) return;
+  if (pendingScore?.state === 'failed') {
+    status.innerHTML = 'O placar ainda não recebeu seus pontos. <button type="button" class="text-button" data-action="retry-score">Tentar de novo</button>';
+  } else if (pendingScore?.state === 'saved') {
+    status.textContent = `+${number.format(pendingScore.earned!)} no placar global. Seu total é ${number.format(pendingScore.total!)} pts.`;
+  } else if (pendingScore) {
+    status.textContent = 'Somando os pontos no placar global…';
+  } else if (ranked) {
+    status.textContent = 'Esta rodada ficou fora do placar global porque a conexão falhou.';
+  }
+}
+
+async function publishRound(pending: PendingScore) {
+  if (pending.state === 'sending' || pending.state === 'saved') return;
+  pending.state = 'sending';
+  if (pendingScore === pending) renderRankStatus();
+  try {
+    const { total, earned } = await quizPost<{ total: RankingPlayer; earned: number }>({
+      action: 'finish', ticket: pending.ticket, choices: pending.choices,
+    });
+    pending.state = 'saved';
+    pending.total = total.points;
+    pending.earned = earned;
+  } catch {
+    pending.state = 'failed';
+  }
+  if (pendingScore === pending) renderRankStatus();
+}
+
 function renderResult() {
+  window.clearTimeout(revealTimer);
   screen = 'result';
   const { record, newRecord } = saveBest();
-  const correct = responses.filter((response) => response.correct).length;
-  const heading = correct === total ? 'Rodada perfeita!' : correct >= 6 ? 'Mandou bem!' : 'Seu resultado';
-  const image = round[round.length - 1].photo;
+  const correct = quiz.correct;
+  const heading = correct === config.length ? 'Rodada perfeita!' : correct / config.length >= .7 ? 'Mandou bem!' : 'Seu resultado';
+  const image = photos[round[round.length - 1].photo];
   const totals = new Map<string, { correct: number; total: number }>();
   round.forEach((question, i) => {
-    const topic = mode === 'geography' ? question.topic ?? question.category : question.category;
+    const topic = config.mode === 'geography' ? question.topic ?? question.category : question.category;
     const result = totals.get(topic) ?? { correct: 0, total: 0 };
     totals.set(topic, { correct: result.correct + Number(responses[i].correct), total: result.total + 1 });
   });
@@ -322,17 +413,18 @@ function renderResult() {
     <main class="wrap result">
       <section class="result-board" aria-labelledby="result-title">
         <div class="result-copy">
-          <p class="overline"><span></span> ${modeNames[mode]}</p>
+          <p class="overline"><span></span> ${escapeText(playerName)} · ${modeNames[config.mode]} · ${choiceLabels[config.difficulty]}</p>
           <h1 id="result-title" tabindex="-1">${heading}</h1>
-          <p class="result-count"><strong>${correct}</strong> de ${total} acertos</p>
+          <p class="result-count"><strong>${correct}</strong> de ${config.length} acertos</p>
           <dl class="result-stats">
-            <div><dt>Pontos</dt><dd>${number.format(score)}</dd></div>
-            <div><dt>Maior sequência</dt><dd>${bestStreak}</dd></div>
-            <div><dt>${newRecord ? 'Novo recorde' : 'Recorde'} </dt><dd>${number.format(record)}</dd></div>
+            <div><dt>Pontos</dt><dd>${number.format(quiz.score)}</dd></div>
+            <div><dt>Maior sequência</dt><dd>${quiz.bestStreak}</dd></div>
+            <div><dt>${newRecord ? 'Novo recorde' : 'Recorde local'}</dt><dd>${number.format(record)}</dd></div>
           </dl>
+          <p id="rank-status" class="rank-status" role="status"></p>
           <div class="result-actions">
-            <button type="button" class="button button--primary" data-play="${mode}">Jogar novamente</button>
-            <button type="button" class="text-button" data-action="home">Voltar ao início</button>
+            <button type="button" class="button button--primary" data-play="${config.mode}">Jogar novamente</button>
+            <button type="button" class="text-button" data-action="ranking">Ver placar global</button>
           </div>
         </div>
         <figure class="result-image${image === photos.map ? ' map-photo' : ''}">
@@ -351,6 +443,7 @@ function renderResult() {
       </section>
     </main>`;
   moveTo('#result-title');
+  renderRankStatus();
 }
 
 function moveTo(selector: string) {
@@ -374,7 +467,7 @@ leave.addEventListener('close', () => {
 app.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLElement>('[data-action], [data-play], [data-answer]');
   if (!target) return;
-  if (target.dataset.play) return startRound(target.dataset.play as Mode);
+  if (target.dataset.play) return openSetup({ ...config, mode: target.dataset.play as Mode }, playerName, ranked, startRound);
   if (target.dataset.answer !== undefined) return answer(Number(target.dataset.answer));
   switch (target.dataset.action) {
     case 'home':
@@ -383,15 +476,18 @@ app.addEventListener('click', (event) => {
       returnHome();
       break;
     case 'help': help.showModal(); break;
+    case 'ranking': openRanking(); break;
     case 'leave': returnHome(); break;
     case 'prev-slide': changeSlide(-1); break;
     case 'next-slide': changeSlide(1); break;
     case 'next': nextQuestion(); break;
+    case 'reveal': if (screen === 'reveal') renderResult(); break;
+    case 'retry-score': if (pendingScore) void publishRound(pendingScore); break;
   }
 });
 
 document.addEventListener('keydown', (event) => {
-  if (screen !== 'game' || help.open || leave.open || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (screen !== 'game' || document.querySelector('dialog[open]') || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
   if (/^[1-4]$/.test(event.key) && !responses[index]) {
     event.preventDefault();
     answer(Number(event.key) - 1);

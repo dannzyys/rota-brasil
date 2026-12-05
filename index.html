@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#f8f7f2" />
-    <meta name="description" content="Teste seus conhecimentos sobre o Brasil em oito perguntas. Jogue o teste geral ou uma rodada só de geografia." />
+    <meta name="description" content="Escolha seu tema e sua dificuldade, responda de 8 a 20 perguntas sobre o Brasil e some pontos no placar global." />
     <link rel="icon" type="image/png" href="/rota-logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -17,10 +17,11 @@
       <form method="dialog">
         <h2 id="help-title">Como jogar</h2>
         <ol>
-          <li>Escolha o Teste geral ou Só geografia.</li>
-          <li>Responda às oito perguntas. Você pode clicar nas alternativas ou usar as teclas de 1 a 4.</li>
-          <li>A rodada começa no Fácil. Dois acertos seguidos sobem o nível. Dois erros seguidos baixam o nível.</li>
-          <li>Cada acerto vale 100 pontos. A partir do segundo acerto seguido, você ganha 25 pontos a mais por acerto.</li>
+          <li>Escolha seu apelido, o tema, a dificuldade e a quantidade de perguntas.</li>
+          <li>Clique nas alternativas ou use as teclas de 1 a 4. As fotos e explicações aparecem após a resposta.</li>
+          <li>No Adaptável, dois acertos seguidos sobem o nível e dois erros seguidos baixam.</li>
+          <li>Cada acerto vale 100, 150 ou 200 pontos, conforme o nível. A partir do segundo acerto seguido, você ganha 25 pontos a mais por acerto.</li>
+          <li>Ao participar do placar global, os pontos de cada rodada concluída se somam no mesmo navegador.</li>
         </ol>
         <button type="submit" class="button button--primary">Entendi</button>
       </form>
@@ -35,6 +36,8 @@
         </div>
       </form>
     </dialog>
+    <dialog id="setup" class="setup-dialog" aria-labelledby="setup-title"></dialog>
+    <dialog id="ranking" class="ranking-dialog" aria-labelledby="ranking-title"></dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

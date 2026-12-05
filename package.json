@@ -9,7 +9,14 @@
     "test": "node --test"
   },
   "devDependencies": {
+    "@types/node": "^24.19.4",
     "typescript": "^5.8.3",
     "vite": "^6.2.0"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.9.0"
+  },
+  "overrides": {
+    "zod": "^4.6.7"
   }
 }
