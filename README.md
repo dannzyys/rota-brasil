@@ -1,24 +1,62 @@
-# Rota Brasil
+<p align="center"><img src="public/rota-logo.png" alt="Logo do Rota Brasil" width="88"></p>
 
-Quiz em TypeScript com 123 perguntas sobre o Brasil, incluindo 60 de geografia. Monte rodadas de 8, 12, 16 ou 20 perguntas sobre geografia, viagem e cultura ou uma mistura dos temas. As fotos e explicações aparecem após cada resposta.
+<h1 align="center">Rota Brasil</h1>
 
-## Rodar e testar
+<p align="center">Um quiz para testar seus conhecimentos sobre geografia, lugares e cultura brasileira.</p>
 
-Use Node.js 24.
+<p align="center"><a href="https://rota-brasil-quiz.vercel.app/"><strong>Jogar agora</strong></a> · <a href="#rodar-localmente">Rodar localmente</a> · <a href="#como-contribuir">Contribuir</a></p>
+
+![Tela inicial do Rota Brasil com fotografia de Fernando de Noronha](imagens/inicio.jpg)
+
+## A experiência
+
+Escolha um apelido, um tema, a dificuldade e o tamanho da rodada. O banco tem **123 perguntas**, sendo **60 de geografia**, e sorteia perguntas a cada partida. As rodadas têm 8, 12, 16 ou 20 perguntas.
+
+![Configuração da rodada com tema, dificuldade e quantidade de perguntas](imagens/escolhas.jpg)
+
+Cada pergunta começa com quatro alternativas. A foto ou o mapa e uma explicação aparecem depois da resposta. Você pode jogar no Fácil, Médio, Difícil ou deixar o nível mudar conforme sua sequência de acertos e erros.
+
+![Pergunta respondida com foto e explicação da resposta](imagens/pergunta.jpg)
+
+No final, uma animação revela os acertos e os pontos. Quem escolhe participar do placar global soma os pontos das rodadas concluídas. Cada acerto vale 100, 150 ou 200 pontos conforme o nível, com bônus de 25 pontos a partir do segundo acerto seguido.
+
+![Resultado da rodada com acertos e pontuação](imagens/resultado.jpg)
+
+![Placar global do Rota Brasil](imagens/placar.jpg)
+
+<details>
+<summary>Ver a versão para celular</summary>
+
+![Tela do quiz em um celular](imagens/celular.jpg)
+
+</details>
+
+## Rodar localmente
+
+Requer Node.js 24.
 
 ```sh
 npm ci
 npm run dev
+```
+
+Abra o endereço mostrado pelo Vite. Para verificar o projeto:
+
+```sh
 npm test
 npm run build
 ```
 
-No nível Adaptável, a rodada começa no Fácil e muda de nível após dois acertos ou dois erros seguidos. Também dá para escolher um nível fixo. Cada acerto vale 100, 150 ou 200 pontos conforme a dificuldade. A partir do segundo acerto seguido, o jogador ganha mais 25 pontos por acerto.
+## Como funciona
 
-O placar global soma os pontos das rodadas concluídas por jogador. O apelido aparece no ranking quando o jogador participa do placar. Um identificador guardado no navegador reúne as rodadas da mesma pessoa. O recorde local é separado por tema, dificuldade e quantidade de perguntas.
+O app usa **TypeScript e Vite**. As perguntas ficam em `src/quiz-bank.ts`; a lógica de rodada e pontuação fica em `src/game.ts` e `src/session.ts`. A API em `api/quiz.ts` valida a partida concluída antes de atualizar o placar.
 
-## Publicação
+Na Vercel, o placar usa um **Vercel Blob privado via OIDC**. No servidor local do Vite, ele fica em memória e reinicia junto com o processo. O recorde pessoal é salvo no navegador, separado por tema, nível e quantidade de perguntas.
 
-O build estático fica em `dist/` e a API em `api/quiz.ts`. Na Vercel, use o preset Vite e conecte um Vercel Blob privado via OIDC. A API calcula a pontuação das rodadas assinadas e evita somar novamente a mesma partida. Produção e prévias guardam seus placares em caminhos separados. No servidor local do Vite, o placar funciona em memória até reiniciar o processo.
+## Como contribuir
 
-As licenças e autorias das imagens estão em `public/creditos.html`.
+Encontrou um erro em uma pergunta ou tem uma ideia para o jogo? Abra uma issue. Para enviar código, faça um fork, rode `npm test` e `npm run build` e abra um pull request com uma descrição clara da mudança.
+
+## Licenças e créditos
+
+O **código** está sob a [licença MIT](LICENSE). As fotografias e o mapa mantêm as licenças de seus autores; consulte os [créditos das imagens](public/creditos.html) antes de reutilizá-los. As capturas de tela mostram o jogo em funcionamento e podem incluir essas imagens de terceiros.
